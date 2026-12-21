@@ -11,10 +11,11 @@
     "prepare": "husky",
     "prettier:check": "npx eslint-config-prettier eslint.config.js",
     "format": "npx prettier --write --ignore-unknown",
-    "server": "node server/index.ts"
+    "server": "node --env-file=.env server/index.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
+    "@openrouter/sdk": "^1.5.266",
     "hono": "^5.0.3",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"

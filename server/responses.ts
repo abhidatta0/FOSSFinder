@@ -1,6 +1,25 @@
 import { OpenRouter } from "@openrouter/sdk";
+import { callModel, tool } from "@openrouter/agent";
+import { z } from "zod";
 
-const openRouter = new OpenRouter({ apiKey: process.env.OPENROUTER_API_KEY });
+const openRouterClient = new OpenRouter({
+  apiKey: process.env.OPENROUTER_API_KEY,
+});
+
+// Tool to fetch latest OSS (Open Source Software) news
+const getLatestOSSNews = tool({
+  name: "getLatestOSSNews",
+  description:
+    "Fetch latest open source software news and updates from various sources only if someone asks for open source news",
+  inputSchema: z.object({
+    category: z
+      .string()
+      .describe(
+        "Optional category filter for OSS news (e.g. 'security', 'ai', 'cloud')",
+      ),
+  }),
+  execute: false,
+});
 
 export async function runResponses(): Promise<string> {
   const model = process.env.OPENROUTER_AIMODEL;
@@ -8,26 +27,28 @@ export async function runResponses(): Promise<string> {
     throw new Error("OPENROUTER_AIMODEL is not set");
   }
 
-  const result = await openRouter.chat.send({
-    chatRequest: {
-      messages: [
-        {
-          role: "user",
-          content: "Hello, how are you?",
-        },
-      ],
-      model,
-      provider: {
-        zdr: true,
+  const result = callModel(openRouterClient, {
+    model: "openai/gpt-5-nano",
+    input: [
+      {
+        role: "system",
+        content: `You are a helpful AI assistant named FOSSFinder that provides information about open source software news.
+          Use the getLatestOSSNews tool incase someone asks for latest open source news
+          `,
       },
-      stream: true,
-    },
+      {
+        role: "user",
+        content: "Hello, tell me about latest india?",
+      },
+    ],
+    tools: [getLatestOSSNews] as const,
   });
 
-  let response = "";
-  for await (const chunk of result) {
-    response += chunk.choices[0]?.delta.content ?? "";
-  }
+  const toolCalls = await result.getToolCalls();
+  console.log("Tool calls:", JSON.stringify(toolCalls, null, 2));
 
-  return response;
+  const response = await result.getResponse();
+  console.log(response.usage); // { inputTokens, outputTokens, cachedTokens }
+
+  return response.outputText ?? "";
 }

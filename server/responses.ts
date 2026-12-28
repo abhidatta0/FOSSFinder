@@ -1,7 +1,9 @@
 import { OpenRouter } from "@openrouter/sdk";
-import { callModel, tool } from "@openrouter/agent";
+import { callModel, type Item, tool } from "@openrouter/agent";
 import { z } from "zod";
 
+const maxIterationLoop = 5,
+  turnCounter = 0;
 const openRouterClient = new OpenRouter({
   apiKey: process.env.OPENROUTER_API_KEY,
 });
@@ -27,28 +29,56 @@ export async function runResponses(): Promise<string> {
     throw new Error("OPENROUTER_AIMODEL is not set");
   }
 
-  const result = callModel(openRouterClient, {
-    model: "openai/gpt-5-nano",
-    input: [
-      {
-        role: "system",
-        content: `You are a helpful AI assistant named FOSSFinder that provides information about open source software news.
-          Use the getLatestOSSNews tool incase someone asks for latest open source news
+  const inputContext: Item[] = [
+    {
+      role: "system",
+      content: `You are a helpful AI assistant named FOSSFinder that provides information about open source software news.
+          Use the getLatestOSSNews tool only if someone asks for latest open source news
           `,
-      },
-      {
-        role: "user",
-        content: "Hello, tell me about latest india?",
-      },
-    ],
-    tools: [getLatestOSSNews] as const,
-  });
+    },
+    {
+      role: "user",
+      content: "Hello, tell me about latest india?",
+    },
+  ];
 
-  const toolCalls = await result.getToolCalls();
-  console.log("Tool calls:", JSON.stringify(toolCalls, null, 2));
+  while (turnCounter <= maxIterationLoop) {
+    const result = callModel(openRouterClient, {
+      model: "openai/gpt-5-nano",
+      input: inputContext,
+      tools: [getLatestOSSNews] as const,
+    });
 
-  const response = await result.getResponse();
-  console.log(response.usage); // { inputTokens, outputTokens, cachedTokens }
+    const response = await result.getResponse();
 
-  return response.outputText ?? "";
+    const latestOutputItem = response.output.at(-1);
+
+    console.log({ latestOutputItem });
+    if (!latestOutputItem) continue;
+
+    if (latestOutputItem.type === "message") {
+      if (
+        Array.isArray(latestOutputItem.content) &&
+        latestOutputItem.content.length > 0
+      ) {
+        const firstContent = latestOutputItem.content[0];
+        if (
+          "text" in firstContent &&
+          typeof (firstContent as { text?: unknown }).text === "string"
+        ) {
+          return (firstContent as { text: string }).text;
+        }
+      }
+      return "";
+    }
+
+    if (latestOutputItem.type === "function_call") {
+      console.log(
+        "Tool request:",
+        JSON.stringify(latestOutputItem.name, null, 2),
+      );
+    }
+  }
+
+  return "Maximum limit reached";
 }

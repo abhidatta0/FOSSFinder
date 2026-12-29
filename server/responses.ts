@@ -1,12 +1,28 @@
 import { OpenRouter } from "@openrouter/sdk";
 import { callModel, type Item, tool } from "@openrouter/agent";
 import { z } from "zod";
+import fs from "fs";
+import path from "path";
 
-const maxIterationLoop = 5,
-  turnCounter = 0;
+const maxIterationLoop = 5;
+let turnCounter = 0;
 const openRouterClient = new OpenRouter({
   apiKey: process.env.OPENROUTER_API_KEY,
 });
+
+// Local function to read OSS news from JSON file
+const readOSSNews = (): {
+  id: number;
+  title: string;
+  description: string;
+  category: string;
+  source: string;
+  date: string;
+}[] => {
+  const filePath = path.join(__dirname, "oss-news.json");
+  const data = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  return data.news;
+};
 
 // Tool to fetch latest OSS (Open Source Software) news
 const getLatestOSSNews = tool({
@@ -20,7 +36,22 @@ const getLatestOSSNews = tool({
         "Optional category filter for OSS news (e.g. 'security', 'ai', 'cloud')",
       ),
   }),
-  execute: false,
+  execute: async () => {
+    const news = readOSSNews();
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: `Found ${news.length} OSS news items:\n\n${news
+            .map(
+              (item) =>
+                `- ${item.title} (${item.category}): ${item.description}\n  Source: ${item.source}, Date: ${item.date}`,
+            )
+            .join("\n")}`,
+        },
+      ],
+    };
+  },
 });
 
 export async function runResponses(): Promise<string> {
@@ -49,9 +80,13 @@ export async function runResponses(): Promise<string> {
       tools: [getLatestOSSNews] as const,
     });
 
+    turnCounter++;
+
     const response = await result.getResponse();
 
     const latestOutputItem = response.output.at(-1);
+
+    inputContext.push(latestOutputItem);
 
     console.log({ latestOutputItem });
     if (!latestOutputItem) continue;
@@ -77,6 +112,15 @@ export async function runResponses(): Promise<string> {
         "Tool request:",
         JSON.stringify(latestOutputItem.name, null, 2),
       );
+      // Execute the tool and get the result
+      const toolName = latestOutputItem.name;
+      if (toolName === "getLatestOSSNews") {
+        const result = await getLatestOSSNews.execute();
+        const text = result.content?.[0]?.text || "No news found";
+        // Return the tool result to the user
+        return text;
+      }
+      inputContext.push(latestOutputItem);
     }
   }
 
